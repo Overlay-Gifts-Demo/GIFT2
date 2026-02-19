@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>JEWELS-AI | Round Chroma Key</title>
+
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+  <style>
+    body { margin: 0; font-family: 'Poppins', sans-serif; background: #000; overflow: hidden; }
+    .button-panel { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: none; z-index: 100; }
+    .plan-button { padding: 12px 24px; font-size: 15px; font-weight: bold; border: none; border-radius: 8px; background-color: #5E0F8B; color: #fff; cursor: pointer; min-width: 160px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); }
+    #toast { position: absolute; top: 20px; right: 20px; background: rgba(255,255,255,0.2); backdrop-filter: blur(5px); color: white; padding: 10px 18px; border-radius: 8px; z-index: 200; display: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+
+  <div class="button-panel" id="planButtons">
+    <button class="plan-button" id="toggleButton">▶️ Play Video</button>
+  </div>
+
+  <div id="toast">Action Disabled</div>
+
+  <a-scene 
+    mindar-image="imageTargetSrc: ./targets.mind" 
+    vr-mode-ui="enabled: false" 
+    device-orientation-permission-ui="enabled: false">
+
+    <a-assets>
+      <video id="plan1Video" src="size.mp4" playsinline preload="auto" loop crossorigin="anonymous"></video>
+    </a-assets>
+
+    <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+
+    <a-entity id="target1" mindar-image-target="targetIndex: 0">
+      <a-circle 
+        id="videoDisplay" 
+        radius="0.5" 
+        position="0 0 0" 
+        material="shader: chromakey; src: #plan1Video; color: #00FF00; threshold: 0.4; side: double; transparent: true">
+      </a-circle>
+    </a-entity>
+  </a-scene>
+
+  <script>
+    // --- CUSTOM ROUND CHROMA KEY SHADER ---
+    AFRAME.registerShader('chromakey', {
+      schema: {
+        src: {type: 'map'},
+        color: {type: 'color', default: '#00FF00'},
+        threshold: {type: 'number', default: 0.1}
+      },
+      init: function(data) {
+        const videoTexture = new THREE.VideoTexture(data.src);
+        this.material = new THREE.ShaderMaterial({
+          uniforms: {
+            tex: {value: videoTexture},
+            keyColor: {value: new THREE.Color(data.color)},
+            similarity: {value: data.threshold}
+          },
+          vertexShader: `
+            varying vec2 vUv;
+            void main() {
+              vUv = uv;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `,
+          fragmentShader: `
+            uniform sampler2D tex;
+            uniform vec3 keyColor;
+            uniform float similarity;
+            varying vec2 vUv;
+            void main() {
+              vec4 videoColor = texture2D(tex, vUv);
+              
+              // Chroma Key Logic
+              float dist = distance(videoColor.rgb, keyColor);
+              
+              // Circle Crop Logic: Discard pixels outside the radius
+              // vUv goes from 0 to 1. Center is 0.5, 0.5
+              float dToCenter = distance(vUv, vec2(0.5, 0.5));
+              
+              if (dist < similarity || dToCenter > 0.5) {
+                discard;
+              }
+              gl_FragColor = videoColor;
+            }
+          `,
+          transparent: true
+        });
+      }
+    });
+
+    // --- Core Logic (Unchanged from your snippet) ---
+    const videoEl = document.querySelector('#plan1Video');
+    const buttonsContainer = document.querySelector('#planButtons');
+    const toggleButton = document.querySelector('#toggleButton');
+    const target = document.querySelector('#target1');
+    const toast = document.querySelector('#toast');
+    let isPlaying = false;
+
+    target.addEventListener('targetFound', () => buttonsContainer.style.display = 'block');
+    target.addEventListener('targetLost', () => {
+      buttonsContainer.style.display = 'none';
+      videoEl.pause();
+      isPlaying = false;
+      toggleButton.textContent = "▶️ Play Video";
+    });
+
+    toggleButton.addEventListener('click', async () => {
+      if (!isPlaying) {
+        await videoEl.play();
+        isPlaying = true;
+        toggleButton.textContent = "⏸ Pause Video";
+      } else {
+        videoEl.pause();
+        isPlaying = false;
+        toggleButton.textContent = "▶️ Play Video";
+      }
+    });
+
+    // Disable Right Click
+    document.addEventListener("contextmenu", (e) => e.preventDefault());
+  </script>
+</body>
+</html>
